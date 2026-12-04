@@ -112,9 +112,12 @@ jobs:
           echo "app=$app" >> "$GITHUB_OUTPUT"
           echo "App change: $app" >> "$GITHUB_STEP_SUMMARY"
 
+  # The mabl gates run even when a job they need failed, and fail themselves
+  # unless mabl isn't needed: a skipped required check counts as passed.
   mabl-smoke:
     name: mabl-smoke
     needs: [build, preview, changes]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       APP_CHANGED: ${{ needs.changes.outputs.app }}
@@ -127,19 +130,26 @@ jobs:
       HEAD_REF: ${{ github.head_ref }}
       CLOUD_GATE: ${{ vars.MABL_CLOUD_GATE || 'enabled' }}
       IS_DRAFT: ${{ github.event.pull_request.draft }}
+      NEEDS: ${{ toJSON(needs) }}
     steps:
       - name: decide
         run: |
           if [ "$CLOUD_GATE" = "disabled" ]; then reason="mabl cloud runs paused (MABL_CLOUD_GATE=disabled)"
-          elif [ "$APP_CHANGED" != "true" ]; then reason="no app change in this PR"
+          elif [ "$APP_CHANGED" = "false" ]; then reason="no app change in this PR"
           elif [ "$IS_DRAFT" = "true" ]; then reason="draft PR; runs when marked ready for review"
           fi
           if [ -n "${reason:-}" ]; then
             echo "RUN_MABL=false" >> "$GITHUB_ENV"
             echo "Smoke not run: $reason." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "RUN_MABL=true" >> "$GITHUB_ENV"
+            exit 0
           fi
+          blocked=$(jq -r '[to_entries[] | select(.value.result != "success") | "\(.key) \(.value.result)"] | join(", ")' <<<"$NEEDS")
+          if [ -n "$blocked" ]; then
+            echo "Smoke not run ($blocked), so nothing was tested." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Smoke not run ($blocked), so nothing was tested."
+            exit 1
+          fi
+          echo "RUN_MABL=true" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         if: env.RUN_MABL == 'true'
       - uses: actions/setup-node@v4
@@ -181,6 +191,7 @@ jobs:
   mabl-impact:
     name: mabl-impact
     needs: [build, preview, changes]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -204,6 +215,7 @@ jobs:
       APP_CHANGED: ${{ needs.changes.outputs.app }}
       IS_DEPENDABOT: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
       IS_DRAFT: ${{ github.event.pull_request.draft }}
+      NEEDS: ${{ toJSON(needs) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
