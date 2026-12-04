@@ -1,0 +1,27 @@
+name: mabl-policy
+
+# Pilot (TAMD-276): mabl checks .mabl/policy.yaml on PRs that change it and
+# lists the settings that change from the base. Sends only the file; runs no tests.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .mabl/**
+      - .github/workflows/mabl-policy.yml
+
+permissions:
+  contents: read
+
+jobs:
+  mabl-policy:
+    name: mabl-policy
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: mablhq/change-validation-action/policy@9dc0aece1ae91cafbe7a885475d4e85bed57071f # v1.1.5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          compare-ref: ${{ github.event.pull_request.base.sha }}
+          mabl-api-key: ${{ secrets.MABL_API_KEY }}
