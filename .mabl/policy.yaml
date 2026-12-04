@@ -1,0 +1,37 @@
+# mabl change validation (pilot): reports next to mabl-impact and never blocks.
+# mabl reads this file from the pull request's base branch. Settings:
+# https://github.com/mablhq/change-validation-action/blob/main/docs/policy-file.md
+version: 1
+
+suites:
+  smoke-pr:
+    plan_labels: [exec-pr]
+
+impacted:
+  exclude:
+    test_labels: [exhibit, seed-db]
+  logins_from: [smoke-pr]
+  # The policy has no per-check test cap (mabl stops at 50 per stage run); this
+  # keeps the extra up-to-25 tests from the PR's mabl branch out, as mabl-impact does.
+  run_mabl_branch_tests: false
+
+applications:
+  cheap-shot-hockey:
+    mabl_application: 'OZqmshBkUfVSesWy49g1eQ-a'
+    # ci.yml aliases each PR preview to its commit.
+    target:
+      url: 'https://csh-pr-{sha7}.vercel.app'
+      api_url: 'https://csh-pr-{sha7}.vercel.app/api'
+      environment: 'TpuarWvfj1hOREDT0JGvjA-e'
+      credentials: 'JxWK20l5gOOFOtWjaJHfOg-c'
+    stages:
+      # Not pull_request or merge_queue: the mabl GitHub App asks for those.
+      pr_preview:
+        mabl_branch: match-pr
+        author_gaps: {when: never}
+        checks:
+          - kind: impacted
+            must_pass: false
+            retry_failed: true
+            budget_minutes: 30
+            waiver: {label: test-impact-gate-exempt}
