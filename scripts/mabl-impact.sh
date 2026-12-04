@@ -7,7 +7,8 @@
 # Env: WORKSPACE_ID APP_ID ENV_ID PREVIEW_URL HEAD_SHA HEAD_REF REPO PR_NUMBER PR_URL
 #      PR_TITLE PR_BODY GH_TOKEN; optional CLOUD_GATE (disabled = skip),
 #      APP_CHANGED (false = skip), IS_DEPENDABOT (true = skip; smoke only),
-#      IS_DRAFT (true = skip until ready for review).
+#      IS_DRAFT (true = skip until ready for review), NEEDS (the workflow's
+#      needs context as JSON; any job that didn't succeed fails the gate).
 set -euo pipefail
 
 CAP=10
@@ -52,6 +53,15 @@ if [[ -n "$skip" ]]; then
   comment "### mabl test impact — skipped
 $skip No analysis or runs."
   exit 0
+fi
+
+needs_json=${NEEDS:-}
+[[ -n "$needs_json" ]] || needs_json='{}'
+blocked=$(jq -r '[to_entries[] | select(.value.result != "success") | "`\(.key)` \(.value.result)"] | join(", ")' <<<"$needs_json")
+if [[ -n "$blocked" ]]; then
+  comment "### mabl test impact — not run
+Nothing was tested for this commit: $blocked. Fix that and re-run the failed jobs."
+  exit 1
 fi
 
 # The PR's mabl branch has the git branch's name. Detect it from the open-branch
