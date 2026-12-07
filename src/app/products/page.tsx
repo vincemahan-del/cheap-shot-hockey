@@ -41,11 +41,12 @@ export default async function ProductsPage({
   const sp = await searchParams;
   const t = await getTranslations("products");
   const region = readRegion(await headers());
+  const q = sp.q?.trim();
   const items = listProducts({
     category: sp.category,
     position: sp.position,
     brand: sp.brand,
-    search: sp.q,
+    search: q,
     onSale: sp.onSale === "true" ? true : undefined,
   });
   const sort = sp.sort ?? "featured";
@@ -65,14 +66,14 @@ export default async function ProductsPage({
   if (sp.brand) activeFilters.push({ label: sp.brand, href: removeParam(sp, "brand") });
   if (sp.position) activeFilters.push({ label: sp.position, href: removeParam(sp, "position") });
   if (sp.onSale === "true") activeFilters.push({ label: t("onSale"), href: removeParam(sp, "onSale") });
-  if (sp.q) activeFilters.push({ label: `"${sp.q}"`, href: removeParam(sp, "q") });
+  if (q) activeFilters.push({ label: `"${q}"`, href: removeParam(sp, "q") });
 
   const title = sp.category
     ? categoryLabel(sp.category)
     : sp.onSale === "true"
       ? t("allDeals")
-      : sp.q
-        ? t("resultsFor", { query: sp.q })
+      : q
+        ? t("resultsFor", { query: q })
         : t("allProducts");
 
   return (
@@ -133,7 +134,7 @@ export default async function ProductsPage({
             <input
               type="text"
               name="q"
-              defaultValue={sp.q ?? ""}
+              defaultValue={q ?? ""}
               placeholder={t("searchPlaceholder")}
               data-testid="filter-search-input"
               className="mt-1 w-full rounded-md border border-[color:var(--border)] bg-[color:var(--background)] px-3 py-2 text-sm"
