@@ -127,14 +127,16 @@ export default async function OrderDetailPage({
       <section className="mt-4 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface)] p-5">
         <h2 className="mb-2 font-bold">Shipping</h2>
         <address className="not-italic text-sm text-[color:var(--muted)]" data-testid="order-ship-to">
-          {order.shippingAddress.name}
+          <span data-testid="order-ship-name">{order.shippingAddress.name}</span>
           <br />
-          {order.shippingAddress.street}
+          <span data-testid="order-ship-street">{order.shippingAddress.street}</span>
           <br />
-          {order.shippingAddress.city}, {order.shippingAddress.state}{" "}
-          {order.shippingAddress.postalCode}
+          <span data-testid="order-ship-locality">
+            {order.shippingAddress.city}, {order.shippingAddress.state}{" "}
+            {order.shippingAddress.postalCode}
+          </span>
           <br />
-          {order.shippingAddress.country}
+          <span data-testid="order-ship-country">{order.shippingAddress.country}</span>
         </address>
       </section>
 
