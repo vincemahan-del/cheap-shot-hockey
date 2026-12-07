@@ -52,6 +52,13 @@ describe("product queries", () => {
     expect(listProducts({ search: "nope-nothing-matches" })).toHaveLength(0);
   });
 
+  it("ignores spaces around a search, and an all-space search", () => {
+    const apex = listProducts({ search: "apex" });
+    expect(apex.length).toBeGreaterThan(0);
+    expect(listProducts({ search: "  apex " })).toEqual(apex);
+    expect(listProducts({ search: "   " })).toEqual(listProducts());
+  });
+
   it("respects price range filters", () => {
     const cheap = listProducts({ maxPriceCents: 2000 });
     expect(cheap.every((p) => currentPrice(p) <= 2000)).toBe(true);
