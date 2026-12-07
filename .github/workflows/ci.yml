@@ -112,9 +112,12 @@ jobs:
           echo "app=$app" >> "$GITHUB_OUTPUT"
           echo "App change: $app" >> "$GITHUB_STEP_SUMMARY"
 
+  # The mabl gates run even when a job they need failed, and fail themselves
+  # unless mabl isn't needed: a skipped required check counts as passed.
   mabl-smoke:
     name: mabl-smoke
     needs: [build, preview, changes]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       APP_CHANGED: ${{ needs.changes.outputs.app }}
@@ -127,19 +130,26 @@ jobs:
       HEAD_REF: ${{ github.head_ref }}
       CLOUD_GATE: ${{ vars.MABL_CLOUD_GATE || 'enabled' }}
       IS_DRAFT: ${{ github.event.pull_request.draft }}
+      NEEDS: ${{ toJSON(needs) }}
     steps:
       - name: decide
         run: |
           if [ "$CLOUD_GATE" = "disabled" ]; then reason="mabl cloud runs paused (MABL_CLOUD_GATE=disabled)"
-          elif [ "$APP_CHANGED" != "true" ]; then reason="no app change in this PR"
+          elif [ "$APP_CHANGED" = "false" ]; then reason="no app change in this PR"
           elif [ "$IS_DRAFT" = "true" ]; then reason="draft PR; runs when marked ready for review"
           fi
           if [ -n "${reason:-}" ]; then
             echo "RUN_MABL=false" >> "$GITHUB_ENV"
             echo "Smoke not run: $reason." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "RUN_MABL=true" >> "$GITHUB_ENV"
+            exit 0
           fi
+          blocked=$(jq -r '[to_entries[] | select(.value.result != "success") | "\(.key) \(.value.result)"] | join(", ")' <<<"$NEEDS")
+          if [ -n "$blocked" ]; then
+            echo "Smoke not run ($blocked), so nothing was tested." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Smoke not run ($blocked), so nothing was tested."
+            exit 1
+          fi
+          echo "RUN_MABL=true" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         if: env.RUN_MABL == 'true'
       - uses: actions/setup-node@v4
@@ -181,6 +191,7 @@ jobs:
   mabl-impact:
     name: mabl-impact
     needs: [build, preview, changes]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -204,6 +215,7 @@ jobs:
       APP_CHANGED: ${{ needs.changes.outputs.app }}
       IS_DEPENDABOT: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
       IS_DRAFT: ${{ github.event.pull_request.draft }}
+      NEEDS: ${{ toJSON(needs) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -214,3 +226,95 @@ jobs:
           npm install -g "@mablhq/mabl-cli@$MABL_CLI_VERSION"
           mabl auth activate-key "$MABL_API_KEY"
       - run: bash scripts/mabl-impact.sh
+
+  # Pilot (TAMD-276), not a required check: mabl change validation reports on
+  # the same preview as mabl-impact, from .mabl/policy.yaml on the base branch.
+  mabl-change-validation:
+    name: mabl-change-validation
+    needs: [preview, changes]
+    # Fork PRs get no secrets; Dependabot PRs get smoke only.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    # Above the impacted check's 30-minute budget plus mabl's analysis.
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      VERCEL_CLI_VERSION: 68.6.0
+      GH_TOKEN: ${{ github.token }}
+      PREVIEW_URL: ${{ needs.preview.outputs.url }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      APP_CHANGED: ${{ needs.changes.outputs.app }}
+      CLOUD_GATE: ${{ vars.MABL_CLOUD_GATE || 'enabled' }}
+      IS_DRAFT: ${{ github.event.pull_request.draft }}
+      EVENT_ACTION: ${{ github.event.action }}
+      HAS_VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
+    steps:
+      - name: decide
+        run: |
+          policy_on_base() {
+            local err
+            err=$(gh api "repos/$GITHUB_REPOSITORY/contents/.mabl/policy.yaml?ref=$BASE_SHA" --silent 2>&1) && return 0
+            [[ "$err" == *"HTTP 404"* ]] && return 1
+            echo "::error::could not read .mabl/policy.yaml at $BASE_SHA: $err"
+            exit 1
+          }
+          if [ "$CLOUD_GATE" = "disabled" ]; then reason="mabl cloud runs paused (MABL_CLOUD_GATE=disabled)"
+          elif [ "$APP_CHANGED" != "true" ]; then reason="no app change in this PR"
+          elif [ "$IS_DRAFT" = "true" ]; then reason="draft PR"
+          # The action sends nothing on ready_for_review.
+          elif [ "$EVENT_ACTION" = "ready_for_review" ]; then reason="marked ready for review; the next push is validated"
+          elif ! policy_on_base; then reason="no .mabl/policy.yaml on the base branch, which mabl reads it from"
+          elif [ "$HAS_VERCEL_TOKEN" != "true" ]; then reason="no VERCEL_TOKEN secret to alias the preview"
+          fi
+          if [ -n "${reason:-}" ]; then
+            echo "RUN=false" >> "$GITHUB_ENV"
+            echo "Change validation not run: $reason." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "RUN=true" >> "$GITHUB_ENV"
+          fi
+      - name: alias the preview to its commit
+        if: env.RUN == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE }}
+        run: |
+          # The policy's target is https://csh-pr-{sha7}.vercel.app.
+          alias_host="csh-pr-${HEAD_SHA:0:7}.vercel.app"
+          scope_args=()
+          [ -n "$VERCEL_SCOPE" ] && scope_args=(--scope "$VERCEL_SCOPE")
+          npx --yes "vercel@$VERCEL_CLI_VERSION" alias set "$PREVIEW_URL" "$alias_host" \
+            --token "$VERCEL_TOKEN" "${scope_args[@]}" --non-interactive
+          # .vercel.app names are first come, first served: make sure this one serves this commit.
+          for _ in $(seq 1 12); do
+            commit=$(curl -fsS -m 5 "https://$alias_host/api/build-info" | jq -r '.commit // empty' || true)
+            if [ "$commit" = "$HEAD_SHA" ]; then
+              echo "Preview alias: https://$alias_host" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::https://$alias_host does not serve $HEAD_SHA"
+          exit 1
+      - name: mabl change validation (report only)
+        id: mabl
+        if: env.RUN == 'true'
+        uses: mablhq/change-validation-action@9dc0aece1ae91cafbe7a885475d4e85bed57071f # v1.1.5
+        with:
+          mabl-api-key: ${{ secrets.MABL_API_KEY }}
+          workspace-id: pXXgThbNi4HfQOpiZptHfw-w
+          stage: pr_preview
+          expected-head-sha: ${{ github.event.pull_request.head.sha }}
+          require-expected-head: 'true'
+          # Keeps mabl's report comment current until no check is waiting or running.
+          comment: 'true'
+          comment-wait-minutes: 45
+      - name: summary
+        if: always() && env.RUN == 'true'
+        env:
+          OUTCOME: ${{ steps.mabl.outputs.outcome }}
+          SESSION: ${{ steps.mabl.outputs.session-id }}
+        run: |
+          echo "Change validation (pr_preview): ${OUTCOME:-not sent}${SESSION:+, session $SESSION}." >> "$GITHUB_STEP_SUMMARY"

@@ -44,7 +44,8 @@ next-env.d.ts
 .mcp.json
 
 # mabl CLI local debug artifacts and exports — never commit
-.mabl/
+.mabl/*
+!.mabl/policy.yaml
 *.mabl.yml
 *.mabl.json
 
