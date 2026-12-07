@@ -53,8 +53,8 @@ export function listProducts(opts?: {
   if (opts?.maxPriceCents != null) {
     items = items.filter((p) => currentPrice(p) <= opts.maxPriceCents!);
   }
-  if (opts?.search) {
-    const q = opts.search.toLowerCase();
+  const q = opts?.search?.trim().toLowerCase();
+  if (q) {
     items = items.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
