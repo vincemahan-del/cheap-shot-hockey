@@ -69,7 +69,7 @@ user; the nightly runs it with the Admin user credential), and the ticket key
 on every test created for a ticket.
 
 Test edits for a PR happen on the mabl branch with the same name as the git
-branch (slashes included). CI passes `--auto-branch` with it, because mabl's
-by-name branch lookup fails on `/`; creating an existing branch returns it.
-branch. Failure triage: `analyze_mabl_failure` / `analyze_mabl_results` on the
+branch (slashes included); CI runs on it when it is open. Names with `/` need
+mabl CLI 2.156 or later: older CLIs fail with "Ambiguous URI path separator".
+Failure triage: `analyze_mabl_failure` / `analyze_mabl_results` on the
 run; "can we ship?": `check_release_readiness` on the deployment.
