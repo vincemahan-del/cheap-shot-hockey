@@ -178,6 +178,11 @@ jobs:
             --repository-url "https://github.com/$GITHUB_REPOSITORY" \
             "${branch_args[@]}" \
             --await-completion -o json > deployment.json || status=$?
+          if ! jq -e 'type == "object"' deployment.json >/dev/null 2>&1; then
+            echo "mabl smoke: not run, the mabl CLI exited $status without a result." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::mabl deployments create exited $status without a result; nothing was tested"
+            exit 1
+          fi
           total=$(jq '.execution_results.plan_execution_metrics.total // 0' deployment.json)
           failed=$(jq '.execution_results.plan_execution_metrics.failed // 0' deployment.json)
           echo "mabl smoke: $total plan(s), $failed failed — $(jq -r '.href // empty' deployment.json)" >> "$GITHUB_STEP_SUMMARY"
