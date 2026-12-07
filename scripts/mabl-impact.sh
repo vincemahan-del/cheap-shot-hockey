@@ -64,8 +64,7 @@ Nothing was tested for this commit: $blocked. Fix that and re-run the failed job
   exit 1
 fi
 
-# The PR's mabl branch has the git branch's name. Detect it from the open-branch
-# list: mabl's by-name lookup fails on "/" names.
+# The PR's mabl branch has the git branch's name, when one is open.
 MABL_BRANCH="$HEAD_REF"
 branch_args=()
 if mabl branches list -s open -l 100 -o json -w "$WORKSPACE_ID" 2>/dev/null \

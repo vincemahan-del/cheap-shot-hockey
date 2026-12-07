@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 env:
-  MABL_CLI_VERSION: 2.138.25
+  MABL_CLI_VERSION: 2.156.4
 
 jobs:
   lint:
@@ -163,8 +163,7 @@ jobs:
       - name: CSH-SMOKE-PR on this PR's preview
         if: env.RUN_MABL == 'true'
         run: |
-          # The PR's mabl branch has the git branch's name; --auto-branch resolves
-          # it (mabl's by-name lookup fails on "/" names).
+          # The PR's mabl branch has the git branch's name.
           branch_args=()
           if mabl branches list -s open -l 100 -o json -w "$WORKSPACE_ID" 2>/dev/null \
               | jq -e --arg b "$HEAD_REF" 'any(.[]; .name == $b)' >/dev/null; then
