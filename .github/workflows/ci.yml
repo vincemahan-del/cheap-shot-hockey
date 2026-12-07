@@ -240,7 +240,6 @@ jobs:
       contents: read
       pull-requests: write
     env:
-      VERCEL_CLI_VERSION: 68.6.0
       GH_TOKEN: ${{ github.token }}
       PREVIEW_URL: ${{ needs.preview.outputs.url }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -282,10 +281,18 @@ jobs:
         run: |
           # The policy's target is https://csh-pr-{sha7}.vercel.app.
           alias_host="csh-pr-${HEAD_SHA:0:7}.vercel.app"
-          scope_args=()
-          [ -n "$VERCEL_SCOPE" ] && scope_args=(--scope "$VERCEL_SCOPE")
-          npx --yes "vercel@$VERCEL_CLI_VERSION" alias set "$PREVIEW_URL" "$alias_host" \
-            --token "$VERCEL_TOKEN" "${scope_args[@]}" --non-interactive
+          # The REST API, not the Vercel CLI: the CLI always loads the account's
+          # user, which a team-scoped token can't.
+          api=https://api.vercel.com
+          team=""
+          [ -n "$VERCEL_SCOPE" ] && team="?slug=$VERCEL_SCOPE"
+          auth=(-H "Authorization: Bearer $VERCEL_TOKEN")
+          deployment=$(curl -sS --fail-with-body "${auth[@]}" \
+            "$api/v13/deployments/${PREVIEW_URL#https://}$team") || { echo "$deployment"; exit 1; }
+          deployment_id=$(jq -r '.id' <<<"$deployment")
+          curl -sS --fail-with-body "${auth[@]}" -H "Content-Type: application/json" \
+            -d "{\"alias\":\"$alias_host\"}" "$api/v2/deployments/$deployment_id/aliases$team"
+          echo
           # .vercel.app names are first come, first served: make sure this one serves this commit.
           for _ in $(seq 1 12); do
             commit=$(curl -fsS -m 5 "https://$alias_host/api/build-info" | jq -r '.commit // empty' || true)
