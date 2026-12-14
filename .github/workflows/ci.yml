@@ -307,7 +307,7 @@ jobs:
       - name: mabl change validation (report only)
         id: mabl
         if: env.RUN == 'true'
-        uses: mablhq/change-validation-action@9dc0aece1ae91cafbe7a885475d4e85bed57071f # v1.1.5
+        uses: mablhq/change-validation-action@7c38f2fa0ade8f4f8d0467334cae2b73203adc84 # v1.1.6
         with:
           mabl-api-key: ${{ secrets.MABL_API_KEY }}
           workspace-id: pXXgThbNi4HfQOpiZptHfw-w
