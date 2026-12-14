@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: mablhq/change-validation-action/policy@9dc0aece1ae91cafbe7a885475d4e85bed57071f # v1.1.5
+      - uses: mablhq/change-validation-action/policy@7c38f2fa0ade8f4f8d0467334cae2b73203adc84 # v1.1.6
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           compare-ref: ${{ github.event.pull_request.base.sha }}
